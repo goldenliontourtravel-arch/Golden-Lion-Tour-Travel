@@ -119,7 +119,78 @@ svg rect{rx:6px}
  .card:has(#ta) label input,.card:has(#ta) label select{width:100%!important;max-width:none!important}
 }
 @media (max-width:640px){.wrap{padding:14px 12px}nav{display:flex;border-radius:22px}.k b{font-size:19px}}
-</style><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap"><script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script></head><body><div class="wrap">
+</style><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap"><script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script><style id="ui-polish-v2">
+/* ===== UI polish v2 (overrides; themes still drive the colours) ===== */
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Khmer","Khmer OS",sans-serif;font-size:14px;letter-spacing:0;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1180px;padding:20px 20px 48px}
+/* header: brand on the left, quiet controls on the right */
+header{margin-bottom:18px;gap:14px}
+h1{font-size:18px;font-weight:700;gap:10px}
+h1::before{width:34px;height:34px;border-radius:10px;font-size:17px}
+#hd .row{gap:6px}
+#hd .btn,#hd select{height:34px;padding:0 12px;font-size:13px;border-radius:10px}
+#hd .btn:not(.g){background:var(--card);color:var(--tx);border:1px solid var(--bd)}
+#hd .btn:disabled{display:none}
+#hd select{padding:0 8px}
+#cbtn{border-color:color-mix(in srgb,var(--ac) 45%,var(--bd))!important;color:var(--ac)!important;font-weight:600}
+.sw{gap:6px;padding:0 4px}.sw button{width:20px;height:20px;border-width:1px}
+.sw button.on{outline-offset:2px}
+/* tabs: simple underline style */
+nav{display:flex;gap:2px;padding:0;background:none;border:0;border-bottom:1px solid var(--bd);border-radius:0;margin-bottom:20px;width:100%}
+nav button{height:40px;padding:0 16px;border-radius:0;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;background:none;color:var(--mu);font-weight:600}
+nav button:hover{color:var(--tx);filter:none}
+nav button.on{background:none;color:var(--ac);border-bottom-color:var(--ac)}
+/* surfaces */
+.card,.card.sc{border-radius:14px;padding:18px;box-shadow:0 1px 2px rgba(0,0,0,.04);margin-bottom:16px}
+h2{font-size:15px;font-weight:700;margin-bottom:12px}
+/* controls */
+input,select{height:38px;border-radius:10px;padding:0 12px;font-size:14px;background:var(--bg)}
+input:focus,select:focus{outline:2px solid color-mix(in srgb,var(--ac) 55%,transparent);outline-offset:0;border-color:var(--ac)}
+.btn,.btn.g,.chips button{border-radius:10px;font-weight:600}
+.btn,.btn.g{height:38px;padding:0 16px;font-size:14px}
+.btn.g{background:var(--card);color:var(--tx)}
+.btn.g:hover{background:var(--bg);filter:none}
+label{font-size:12px;font-weight:600;color:var(--mu);gap:5px}
+input[type=file]{height:auto;padding:5px;font-size:12px;color:var(--mu)}
+input[type=file]::file-selector-button{margin-right:10px;height:28px;padding:0 12px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--tx);font:inherit;font-weight:600;cursor:pointer}
+/* data tools: a compact secondary toolbar */
+.card:has([onclick="exportCsv()"]){padding:12px 14px}
+.card:has([onclick="exportCsv()"])>h2{display:none}
+.card:has([onclick="exportCsv()"]) .row{justify-content:flex-start;gap:6px}
+.card:has([onclick="exportCsv()"]) .btn,.card:has([onclick="exportCsv()"]) label.btn{height:32px;padding:0 12px;font-size:12.5px;font-weight:500;color:var(--mu)}
+.card:has([onclick="exportCsv()"]) .mu{margin:8px 0 0;font-size:12px;text-align:left!important}
+/* KPI tiles */
+.kpis{gap:12px;margin-bottom:16px}
+.k{border-radius:14px;padding:16px}
+.k small{font-size:12px;font-weight:600;color:var(--mu)}
+.k b{font-size:24px;font-weight:700;margin:6px 0 4px}
+.k:first-child small{opacity:.85}
+/* search + filters: slim and tidy */
+.chips{gap:8px;margin-bottom:12px}
+.chips input{height:40px;border-radius:10px;padding:0 14px;font-size:14px;flex:1 1 100%}
+.chips button{flex:0 0 auto;height:34px;padding:0 14px;display:inline-flex;align-items:center;align-self:auto;font-size:13px;border-radius:99px;background:var(--bg);color:var(--mu);font-weight:600}
+.chips button.on{background:var(--ac);color:var(--acx);border-color:var(--ac)}
+/* tables */
+table{font-size:13.5px}
+th{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--mu);padding:10px 10px;border-bottom:1px solid var(--bd)}
+td{padding:11px 10px}
+tbody tr:hover td,table tr:hover td{background:color-mix(in srgb,var(--ac) 5%,transparent)}
+tr.t td{border-top:2px solid var(--bd)}
+.b{font-size:11.5px;font-weight:600;padding:3px 10px}
+td .btn.g{height:28px;padding:0 10px;font-size:12px;font-weight:500}
+.x{opacity:.65}.x:hover{opacity:1}
+.mb{border-radius:16px;padding:20px}
+.mdl{backdrop-filter:blur(3px)}
+/* add-item side panel */
+@media screen and (min-width:980px){#app:has(#ta){grid-template-columns:minmax(0,1fr) 300px;column-gap:20px}}
+.card:has(#ta) .btn{width:100%}
+@media (max-width:640px){.wrap{padding:14px 12px 40px}nav button{padding:0 12px;flex:1}h1{font-size:16px}.k b{font-size:20px}}
+
+input,select{background:var(--card)}
+input::placeholder{color:color-mix(in srgb,var(--mu) 70%,transparent)}
+.card:has([onclick="exportCsv()"]),.card:has([onclick="exportCsv()"]) *{text-align:left!important;justify-content:flex-start!important}
+.chips input{background:var(--card)}
+</style></head><body><div class="wrap">
 <header id="hd"></header>
 <nav id="nav"></nav><div id="app"></div></div>
 <script>
