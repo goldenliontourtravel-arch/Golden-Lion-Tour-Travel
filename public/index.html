@@ -194,7 +194,14 @@ input::placeholder{color:color-mix(in srgb,var(--mu) 70%,transparent)}
 <header id="hd"></header>
 <nav id="nav"></nav><div id="app"></div></div>
 <script>
-const KEY="ems-v1";
+/* Per-account storage: each signed-in account gets its own local cache (localStorage key + IndexedDB),
+   so switching accounts never wipes or re-downloads data. The first account that used this browser
+   keeps the original names, so nothing is lost. */
+function nsOf(uid){if(uid==="anon")return"-anon";try{let lg=localStorage.getItem("ems-legacy");
+ if(!lg){lg=localStorage.getItem("ems-owner")||uid||"";if(lg)localStorage.setItem("ems-legacy",lg)}
+ return(!uid||lg===uid)?"":"-"+uid}catch(e){return""}}
+let NS=(()=>{try{const o=localStorage.getItem("ems-owner");return o?nsOf(o):""}catch(e){return""}})();
+let KEY="ems-v1"+NS;
 let S={tx:[],emp:[],runs:{},draft:{},ded:10,er:5,view:"pnl",per:"month",date:iso(new Date()),pm:iso(new Date()).slice(0,7)};
 try{const r=localStorage.getItem(KEY);if(r)S=Object.assign(S,JSON.parse(r))}catch(e){}
 S.bk=S.bk||[];S.log=S.log||[];
@@ -261,7 +268,8 @@ function post(){const ls=lines(S.pm);if(!ls.length){alert("Add employees first."
  S.runs[S.pm]={lines:ls,cost:ls.reduce((s,x)=>s+x.gross+x.er,0)};save();render()}
 function unpost(){delete S.runs[S.pm];save();render()}
 const TL={revenue:"Sale",cogs:"Cost of goods",expense:"Expense"};
-const DB=new Promise(res=>{try{const r=indexedDB.open("ems-files",1);r.onupgradeneeded=()=>r.result.createObjectStore("f");r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}});
+const openDb=()=>new Promise(res=>{try{const r=indexedDB.open("ems-files"+NS,1);r.onupgradeneeded=()=>r.result.createObjectStore("f");r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}});
+let DB=openDb();
 async function fop(m,id,v){const db=await DB;if(!db)return null;return new Promise(r=>{try{const t=db.transaction("f",m==="get"?"readonly":"readwrite"),s=t.objectStore("f"),q=m==="put"?s.put(v,id):m==="get"?s.get(id):s.delete(id);t.oncomplete=()=>r(m==="get"?q.result||null:true);t.onerror=()=>r(null)}catch(e){r(null)}})}
 const durl=b=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(b)});
 function okF(f){if(!(f.type==="application/pdf"||f.type.startsWith("image/"))){alert("Please choose a PDF or an image.");return false}if(f.size>10e6){alert("File is over 10 MB.");return false}return true}
@@ -326,9 +334,7 @@ function removeSample(){if(!S.tx.some(isST)&&!S.emp.some(isSE)){alert("No sample
  S.tx=S.tx.filter(t=>!isST(t));S.emp=S.emp.filter(e=>!isSE(e));
  Object.keys(S.runs).forEach(k=>{const r=S.runs[k];r.lines=r.lines.filter(l=>!ids.has(l.id));if(!r.lines.length)delete S.runs[k];else r.cost=r.lines.reduce((s,x)=>s+x.gross+x.er,0)});
  save();render()}
-async function clearAll(){if(!confirm("Delete ALL data, including attached invoice files? This can’t be undone."))return;
- for(const t of S.tx)if(t.file)await fop("del",t.id);
- S.tx=[];S.emp=[];S.runs={};S.draft={};S.bk=[];S.log=[];save();render()}
+async function clearAll(){await CL.clearAllData()}
 function hdr(){return`<h1>Enterprise Management System</h1><div class="row"><button class="btn g" onclick="sample()">Load sample data</button><button class="btn g" onclick="removeSample()">Remove sample data</button><button class="btn g" onclick="clearAll()">Clear all data</button><div class="sw"><button class="${(S.theme||'classic')==='classic'?'on':''}" style="background:linear-gradient(135deg,#fff 50%,#14161b 50%)" title="Classic" aria-label="Classic" onclick="S.theme='classic';save();render()"></button><button class="${(S.theme||'classic')==='angkor'?'on':''}" style="background:linear-gradient(135deg,#f3e9d6 50%,#9a4f1c 50%)" title="Angkor" aria-label="Angkor" onclick="S.theme='angkor';save();render()"></button><button class="${(S.theme||'classic')==='royal'?'on':''}" style="background:linear-gradient(135deg,#0b1633 50%,#e2b947 50%)" title="Royal Khmer" aria-label="Royal Khmer" onclick="S.theme='royal';save();render()"></button><button class="${(S.theme||'classic')==='mekong'?'on':''}" style="background:linear-gradient(135deg,#e8f3ef 50%,#0f7b6c 50%)" title="Mekong" aria-label="Mekong" onclick="S.theme='mekong';save();render()"></button><button class="${(S.theme||'classic')==='midnight'?'on':''}" style="background:linear-gradient(135deg,#15121f 50%,#8b7bff 50%)" title="Midnight" aria-label="Midnight" onclick="S.theme='midnight';save();render()"></button></div><button class="btn" onclick="S.lang=S.lang==='km'?'en':'km';save();render()">${S.lang==="km"?"English":"ខ្មែរ"}</button></div>`}
 
 Object.assign(KM,{"Currency": "រូបិយប័ណ្ណ", "Search items…": "ស្វែងរកធាតុ…", "Edit item": "កែប្រែធាតុ", "Save changes": "រក្សាទុកការកែប្រែ", "Cancel": "បោះបង់", "Data tools": "ឧបករណ៍ទិន្នន័យ", "Export CSV": "នាំចេញ CSV", "Backup data": "បម្រុងទុកទិន្នន័យ", "Restore data": "ស្តារទិន្នន័យ", "Print report": "បោះពុម្ពរបាយការណ៍", "Currency changes the symbol only; amounts are not converted.": "ការប្តូររូបិយប័ណ្ណប្តូរតែនិមិត្តសញ្ញាប៉ុណ្ណោះ ចំនួនទឹកប្រាក់មិនត្រូវបានបម្លែងទេ។", "Copy": "ចម្លង", "Copied": "បានចម្លង", "Press Ctrl+C to copy the selected text.": "សូមចុច Ctrl+C ដើម្បីចម្លងអក្សរដែលបានជ្រើស។", "Restore": "ស្តារ", "Paste backup text here": "បិទភ្ជាប់អក្សរបម្រុងទុកនៅទីនេះ", "Restoring replaces all current data. Continue?": "ការស្តារនឹងជំនួសទិន្នន័យបច្ចុប្បន្នទាំងអស់។ បន្ត?", "Invalid backup text.": "អក្សរបម្រុងទុកមិនត្រឹមត្រូវទេ។", "Payroll history": "ប្រវត្តិប្រាក់ខែ", "No payroll posted yet.": "មិនទាន់មានការកត់ត្រាប្រាក់ខែទេ។", "File not found in this browser.": "រកមិនឃើញឯកសារក្នុងកម្មវិធីរុករកនេះទេ។", "Couldn’t store the file in this browser. The item was saved without it.": "មិនអាចរក្សាទុកឯកសារបានទេ។ ធាតុត្រូវបានរក្សាទុកដោយគ្មានឯកសារ។", "Couldn’t store the file in this browser.": "មិនអាចរក្សាទុកឯកសារក្នុងកម្មវិធីរុករកនេះបានទេ។", "Daily sales": "ការលក់ប្រចាំថ្ងៃ", "Supplies": "សម្ភារៈ", "Materials": "វត្ថុធាតុដើម", "Office rent": "ថ្លៃជួលការិយាល័យ", "Power & internet": "អគ្គិសនី និងអ៊ីនធឺណិត", "Rent": "ថ្លៃជួល", "Utilities": "ទឹក ភ្លើង", "Manager": "អ្នកគ្រប់គ្រង", "staff": "បុគ្គលិក", "Classic": "ដើម", "Angkor": "អង្គរ", "Royal Khmer": "ខ្មែររាជ", "Mekong": "មេគង្គ", "Midnight": "ពាក់កណ្តាលអធ្រាត្រ"});
@@ -576,13 +582,55 @@ function dirty(){if(!user)return;clearTimeout(timer);timer=setTimeout(()=>enq(ru
 /* ---- auth ---- */
 async function wipe(){for(const t of S.tx)if(t.file)await _fop("del",t.id);
  S.tx=[];S.emp=[];S.runs={};S.draft={};S.bk=[];S.log=[];_save();render()}
-async function begin(u){user=u;
+/* "Clear all data": clears THIS DEVICE only. The sync snapshot is reset to match the emptied
+   device, so the clear is never mistaken for "the user deleted everything" and pushed online.
+   Deleting the online copy is a separate, typed confirmation and only possible while signed in. */
+const metaKeys=u=>["ems-snap-","ems-rev-","ems-pend-"].map(k=>k+u);
+async function clearAllData(){
+ if(!user){
+  if(!confirm("Clear all data on this device?\n\nYou’re signed out, so your online data is not touched. Attached invoice files on this device are removed too. Sign in and tap Sync now to bring everything back."))return;
+  await enq(async()=>{await wipe();try{const ow=localStorage.getItem(OWNK);if(ow)metaKeys(ow).forEach(k=>localStorage.removeItem(k))}catch(e){}});
+  return}
+ if(!confirm("Clear all data on THIS device only?\n\nYour online copy is not deleted. Tap Sync now (or sign in again) to bring everything back. Attached invoice files on this device are removed too."))return;
+ clearTimeout(timer);
+ if(navigator.onLine)await enq(runPush);
+ if(pending()&&!confirm("Some changes on this device haven’t reached your online copy yet, and clearing would lose them. Clear this device anyway?"))return;
+ const typed=prompt("Do you ALSO want to permanently delete your ONLINE copy?\n\nThis removes your data and invoice files for every device and can’t be undone.\n\nTo delete the online copy too, type DELETE. To keep it, press Cancel or leave this empty.");
+ const online=typed!==null&&typed.trim()==="DELETE";
+ if(online&&!navigator.onLine){alert("You’re offline, so the online copy can’t be deleted now. Nothing was changed.");return}
+ let res="";
+ await enq(async()=>{
+  if(online){
+   setSt("sync");
+   try{await pull(true)}catch(e){fail(e);res="Couldn’t reach your online copy, so nothing was cleared or deleted.\n"+(e.message||"");return}
+   await wipe();pend=new Set();   /* snapshot kept on purpose: the removals now propagate online */
+   try{await doPush();const f=await api("files");for(const id of f.ids)await api("files/"+encodeURIComponent(id),{method:"DELETE"});
+    last=Date.now();setSt("ok");res="This device and your online copy were cleared."}
+   catch(e){fail(e);res="This device was cleared, but deleting the online copy didn’t finish: "+(e.message||"")+"\nIt will continue at the next sync."}
+  }else{
+   await wipe();
+   C.forEach(c=>{SN[c.n]={};c.get().forEach(i=>{SN[c.n][i[c.k]]=hi(c,i)})});RV={};pend=new Set();persist();
+   res="This device was cleared. Your online copy was not touched. Tap ☁ Cloud sync → Sync now to bring everything back."}
+ });
+ if(res)alert(res)}
+function switchNs(ns){try{DB.then(d=>d&&d.close())}catch(e){}
+ if(ns==="-anon"){try{localStorage.removeItem("ems-v1-anon");indexedDB.deleteDatabase("ems-files-anon")}catch(e){}}
+ NS=ns;KEY="ems-v1"+ns;DB=openDb();
+ const keep={lang:S.lang,theme:S.theme},d=iso(new Date());
+ Object.keys(S).forEach(k=>delete S[k]);
+ Object.assign(S,{tx:[],emp:[],runs:{},draft:{},ded:10,er:5,view:"pnl",per:"month",date:d,pm:d.slice(0,7)});
+ try{const r=localStorage.getItem(KEY);if(r)Object.assign(S,JSON.parse(r))}catch(e){}
+ ["lang","theme"].forEach(k=>{if(S[k]===undefined&&keep[k]!==undefined)S[k]=keep[k]});
+ S.bk=S.bk||[];S.log=S.log||[];S.edit=null;render()}
+/* Signed out = a blank, throw-away workspace. Nothing done here can touch any account's data. */
+function goAnon(){clearTimeout(timer);user=null;SN={};RV={};pend=new Set();
+ try{localStorage.setItem(OWNK,"anon")}catch(e){}
+ if(NS!=="-anon")switchNs("-anon");setSt("out")}
+async function begin(u){user=u;clearTimeout(timer);
  try{localStorage.setItem(USRK,JSON.stringify(u))}catch(e){}
- const ow=localStorage.getItem(OWNK);
- if(ow&&ow!==u.id){
-  if(!confirm("This browser holds data from a different account. Replace it with this account’s cloud data?")){setTok("");user=null;setSt("out");return}
-  await wipe()}
+ const ns=nsOf(u.id);
  try{localStorage.setItem(OWNK,u.id)}catch(e){}
+ if(ns!==NS){await q;switchNs(ns)}
  loadMeta();await sync(true)}
 async function auth(kind){const e=($("#cle")||{}).value,p=($("#clp")||{}).value;
  if(!e||!p){say("Enter your email and password.",1);return}
@@ -590,7 +638,7 @@ async function auth(kind){const e=($("#cle")||{}).value,p=($("#clp")||{}).value;
  try{const r=await api(kind,{method:"POST",json:{email:e.trim(),password:p}});setTok(r.token);await begin(r.user);open()}
  catch(x){say(isNet(x)?"Can’t reach the server. Check your connection.":x.message,1)}}
 const signIn=()=>auth("login"),signUp=()=>auth("signup");
-function signOut(){clearTimeout(timer);setTok("");user=null;setSt("out");open()}
+function signOut(){setTok("");goAnon();open()}
 async function signOutAll(){if(!confirm("Sign out on every device, including this one?"))return;
  try{await api("logout-all",{method:"POST",json:{}})}catch(e){if(e.status!==401){say(e.message,1);return}}
  signOut()}
@@ -600,13 +648,15 @@ async function changePw(){const cur=prompt("Current password:");if(!cur)return;
  catch(e){say(e.message,1)}}
 async function init(){user=null;info=null;
  if(location.protocol==="file:"){setSt("off","Cloud sync only works from your Netlify address, not from a file opened on your computer.");return}
+ const meP=tok()?api("me").then(v=>({v}),e=>({e})):null;
  try{info=await api("ping")}catch(e){
   let cu=null;try{cu=JSON.parse(localStorage.getItem(USRK)||"null")}catch(x){}
   if(isNet(e)&&tok()&&cu){await begin(cu);return}
   setSt("off",isNet(e)?"Can’t reach the server.":e.message,1);return}
  if(!info.configured){setSt("err","The server isn’t set up yet: add an AUTH_SECRET environment variable in Netlify, then redeploy.");return}
- if(!tok()){setSt("out");return}
- try{const r=await api("me");await begin(r.user)}
+ if(!meP){setSt("out");return}
+ const m=await meP;
+ try{if(m.e)throw m.e;await begin(m.v.user)}
  catch(e){
   if(e.status===401){setTok("");setSt("out",e.message)}
   else{let cu=null;try{cu=JSON.parse(localStorage.getItem(USRK)||"null")}catch(x){}
@@ -633,11 +683,13 @@ fop=async function(m,id,v){
  if(m==="put"&&r&&user){pend.add(id);persist();try{if(await upFile(id,v)){pend.delete(id);persist()}else{pend.delete(id);persist();say("That invoice file is over 5 MB, so it stays on this device only.",1)}}catch(e){}}
  return r};
 hdr=function(){return h0().replace('<div class="sw">',`<button id="cbtn" class="btn g" onclick="CL.open()">${esc(label())}</button><div class="sw">`)};
+addEventListener("storage",e=>{if(e.key!==TOKK&&e.key!==OWNK)return;const ow=localStorage.getItem(OWNK);
+ if((user&&((ow&&ow!==user.id)||!tok()))||(!user&&tok()&&e.key===TOKK)){clearTimeout(timer);location.reload()}});
 addEventListener("online",()=>sync());
 addEventListener("offline",()=>{if(user)setSt("offline",OFFMSG)});
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&user&&Date.now()-last>30000)sync()});
 Object.assign(KM,{"☁ Cloud sync":"☁ សមកាលកម្ម Cloud","☁ Sign in":"☁ ចូលគណនី","☁ Syncing…":"☁ កំពុងសមកាលកម្ម…","☁ Synced":"☁ បានសមកាលកម្ម","☁ Sync error":"☁ សមកាលកម្មបរាជ័យ","☁ Offline":"☁ គ្មានអ៊ីនធឺណិត","Cloud sync":"សមកាលកម្ម Cloud","Sign in":"ចូលគណនី","Create account":"បង្កើតគណនី","Sign out":"ចាកចេញ","Email":"អ៊ីមែល","Password":"ពាក្យសម្ងាត់","Sync now":"សមកាលកម្មឥឡូវនេះ","Synced":"បានសមកាលកម្ម","Syncing…":"កំពុងសមកាលកម្ម…","Change password":"ប្តូរពាក្យសម្ងាត់","Sign out everywhere":"ចាកចេញពីគ្រប់ឧបករណ៍"});
-return{init,open,signIn,signUp,signOut,signOutAll,changePw,syncNow:()=>sync(true)}})();
+return{init,open,signIn,signUp,signOut,signOutAll,changePw,clearAllData,syncNow:()=>sync(true)}})();
 
 S.edit=null;
 render();
