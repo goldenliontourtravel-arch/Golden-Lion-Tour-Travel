@@ -711,6 +711,27 @@ async function readLines(file){const L=await pdfLib(),doc=await L.getDocument({d
    r.it.forEach(i=>{if(px!==null){const g=i.x-px;t+=g>40?" | ":g>1?" ":""}t+=i.s.trim();px=i.x+i.w});
    out.push(t)})}
  return out}
+/* ---- pictures (PNG / JPEG): read the text with OCR. Loaded only when needed; the first use downloads the
+   text-reading tool (a few MB, then cached by the browser). The picture itself is never uploaded. ---- */
+async function ocrLib(){if(window.Tesseract)return window.Tesseract;
+ await new Promise((ok,no)=>{const s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";s.onload=ok;s.onerror=()=>no(new Error("load"));document.head.appendChild(s)});
+ if(!window.Tesseract)throw new Error("load");return window.Tesseract}
+async function prep(file){const b=await createImageBitmap(file),m=Math.max(b.width,b.height),k=m>2600?2600/m:m<1200?Math.min(2,1500/m):1;
+ const c=document.createElement("canvas");c.width=Math.max(1,Math.round(b.width*k));c.height=Math.max(1,Math.round(b.height*k));
+ const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(b,0,0,c.width,c.height);
+ return new Promise(r=>c.toBlob(r,"image/png"))}
+/* OCR gives each word with its position. Rebuild visual lines from that (so "Total" meets its figure even in a
+   two-column layout). Words are chained left to right, so a slightly tilted photo still lines up. */
+function wordsToLines(ws){ws=ws.filter(w=>w&&w.text&&w.text.trim()&&w.bbox).map(w=>({s:w.text.trim(),x:w.bbox.x0,x1:w.bbox.x1,y:(w.bbox.y0+w.bbox.y1)/2,h:w.bbox.y1-w.bbox.y0})).sort((a,b)=>a.x-b.x);
+ if(!ws.length)return[];const hs=ws.map(w=>w.h).sort((a,b)=>a-b),mh=hs[hs.length>>1]||10,tol=Math.max(4,mh*0.7),rows=[];
+ ws.forEach(w=>{let b=null,bd=1e9;rows.forEach(r=>{const l=r.w[r.w.length-1],d=Math.abs(l.y-w.y);if(l.x1<=w.x+mh*0.5&&d<=tol&&d<bd){b=r;bd=d}});b?b.w.push(w):rows.push({w:[w]})});
+ rows.forEach(r=>{r.y=r.w.reduce((a,w)=>a+w.y,0)/r.w.length});rows.sort((a,b)=>a.y-b.y);
+ return rows.map(r=>{let t="";r.w.forEach((w,i)=>{if(i){const g=w.x-r.w[i-1].x1;t+=g>mh*3?" | ":" "}t+=w.s});return t})}
+async function ocrLines(file){const T=await ocrLib(),img=await prep(file),w=await T.createWorker("eng");
+ try{const r=await w.recognize(img),d=r.data||{};
+  if(d.words&&d.words.length){const L=wordsToLines(d.words);if(L.length)return L}
+  return(d.text||"").split(/\r?\n/).map(l=>l.trim()).filter(Boolean)}finally{try{await w.terminate()}catch(e){}}}
+const hooks={ocr:ocrLines,prep,wordsToLines};
 /* ---- parsing (pure text in, fields out) ---- */
 const okd=(y,m,d)=>{const t=new Date(y,m-1,d);return y>=2000&&y<=2100&&t.getFullYear()===y&&t.getMonth()===m-1&&t.getDate()===d};
 function dates(t){const out=[],add=(i,y,m,d)=>{if(okd(y,m,d))out.push({i,iso:y+"-"+pad(m)+"-"+pad(d)})};let m;
@@ -729,26 +750,26 @@ function pickDate(t){let best=null;
 const toNum=s=>{s=s.replace(/\s/g,"");return parseFloat(/^\d+,\d{2}$/.test(s)?s.replace(",","."):s.replace(/,/g,""))};
 const NUM=/\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+,\d{2}(?!\d)|\d+(?:\.\d{1,2})?/g;
 const numsIn=s=>(s.match(NUM)||[]).map(toNum).filter(x=>isFinite(x));
-function pickAmount(lines){const STRONG=/(grand\s*total|total\s*due|amount\s*due|total\s*amount|invoice\s*total|net\s*total|total\s*payable|amount\s*payable|balance\s*due)/i,PLAIN=/^\W*total\b(?!\s*(?:qty|quantity|rooms?|nights?|pax))/i;
+function pickAmount(lines,cols){const STRONG=/(grand\s*total|total\s*due|amount\s*due|total\s*amount|invoice\s*total|net\s*total|total\s*payable|amount\s*payable|balance\s*due)/i,PLAIN=/^\W*total\b(?!\s*(?:qty|quantity|rooms?|nights?|pax))/i;
  let best=null,zero=false;
- lines.forEach((l,i)=>{if(/[៛]|\bKHR\b|riel/i.test(l))return;const sm=STRONG.exec(l),tier=sm?1:PLAIN.test(l)?2:0;if(!tier)return;
+ lines.forEach((l0,i)=>{const sg=cols[i].split(" | ");sg.forEach((_,k)=>{const l=sg.slice(k).join(" ").replace(/\s+/g," ").trim();if(!l||/[៛]|\bKHR\b|riel/i.test(l))return;const sm=STRONG.exec(l),tier=sm?1:PLAIN.test(l)?2:0;if(!tier)return;
   const after=sm?l.slice(sm.index+sm[0].length):l.replace(PLAIN,"");let n=numsIn(after);
   if(!n.length&&lines[i+1]&&/^[\s$|]*[\d,.]+[\s|]*$/.test(lines[i+1]))n=numsIn(lines[i+1]);
   if(!n.length)return;const v=n[n.length-1];if(!(v>0)){zero=true;return}
-  if(!best||tier<best.tier||(tier===best.tier))best={v,tier}});
+  if(!best||tier<best.tier||(tier===best.tier))best={v,tier}})});
  if(best)return{v:best.v,how:"total"};
  let mx=0;lines.forEach(l=>{if(/[៛]|\bKHR\b|riel/i.test(l))return;(l.match(/(?:US?\$|\$)\s*\d[\d,]*(?:\.\d{1,2})?|\d[\d,]*\.\d{2}\b/g)||[]).forEach(x=>{const v=toNum(x.replace(/[^\d.,]/g,""));if(v>mx)mx=v})});
  return mx>0?{v:mx,how:"largest"}:{v:0,zero}}
 const PH=(v,l)=>!v||/^(dd\/mm\/yyyy|n\/?a|-+|name)$/i.test(v.trim())||v.trim().toLowerCase().replace(/\s+/g," ")===l.toLowerCase();
-function labelled(lines,re,label){for(let i=0;i<lines.length;i++){const m=re.exec(lines[i]);if(!m)continue;let v=(m[2]||"").replace(/\s*\|\s*/g," ").trim();if(!v&&lines[i+1])v=lines[i+1].split(" | ")[0].trim();if(!PH(v,label))return v}return""}
-function parse(raw){const lines=raw.map(l=>l.replace(/\s*\|\s*/g," ").replace(/\s+/g," ").trim()).filter(Boolean),flat=lines.join(" "),low=flat.toLowerCase(),r={};
+function labelled(lines,re,label){for(let i=0;i<lines.length;i++){const m=re.exec(lines[i]);if(!m)continue;const cl=x=>x.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,"");let v=cl((m[2]||"").replace(/\s*\|\s*/g," ").trim());if(!v&&lines[i+1])v=cl(lines[i+1].split(" | ")[0].trim());if(!PH(v,label))return v}return""}
+function parse(raw){raw=raw.filter(l=>l&&l.trim());const lines=raw.map(l=>l.replace(/\s*\|\s*/g," ").replace(/\s+/g," ").trim()),flat=lines.join(" "),low=flat.toLowerCase(),r={};
  r.date=pickDate(flat);
- const am=pickAmount(lines);r.amount=am.v>0?Math.round(am.v*100)/100:0;r.how=am.how;r.zero=!!am.zero;
+ const am=pickAmount(lines,raw);r.amount=am.v>0?Math.round(am.v*100)/100:0;r.how=am.how;r.zero=!!am.zero;
  const im=/\b(?:invoice|inv)\s*(?:no\.?|number|num|#)\s*[:#]?\s*((?=[A-Z0-9\-\/]*\d)[A-Z0-9][A-Z0-9\-\/]{2,})/i.exec(flat)||/\b(INV[-\/]?(?=[A-Z0-9\-\/]*\d)[A-Z0-9][A-Z0-9\-\/]{2,})/i.exec(flat);r.no=im?im[1]:"";
  const cust=labelled(lines,/^(customer|client|guest)\s*(?:name\s*[:\-]?|[:\-])\s*(.*)$/i,"customer name"),resort=labelled(lines,/^(resort|hotel|property)\s*(?:name\s*[:\-]?|[:\-])\s*(.*)$/i,"resort name");
- const sale=/\bcustomer\b/.test(low)&&/\bcashier\b|\bdeposit\b|check[\s-]*in/.test(low);
+ const sale=(/\bcustomer\b|customer\s*name/.test(low))&&/\bcashier\b|\bdeposit\b|check[\s-]*in/.test(low);
  let vendor="";for(const raw1 of raw){const seg=raw1.split(" | ")[0].replace(/\b(tax\s+)?i\s*n\s*v\s*o\s*i\s*c\s*e\b/ig,"").trim();
-  if((seg.match(/[A-Za-z]/g)||[]).length>=3&&seg.length<=60&&!/click to add|logo|^bill\b|^page\b/i.test(seg)){vendor=seg;break}}
+  if((seg.match(/[A-Za-z]/g)||[]).length>=3&&seg.length<=60&&!/click to add|logo|^bill\b|^page\b|^inv\b|^no\b|:\s*$/i.test(seg)){vendor=seg;break}}
  const KW={cogs:/materials?|suppl(y|ies)|stock|inventory|wholesale|goods|ingredients|merchandise|packaging/,
   Rent:/\brent\b|lease/,Utilities:/electric|utilit|water bill|internet|wi-?fi|telephone|\bphone\b|power co/,Marketing:/advert|marketing|\bads\b|facebook|promotion|poster|printing/,
   Maintenance:/repair|maintenance|servicing|labou?r|replacement|spare part/,Insurance:/insurance/,Taxes:/\btax(es)?\b(?!\s*invoice)|licen[cs]e/};
@@ -765,11 +786,17 @@ function msg(t,bad){const c=$f("tf")&&$f("tf").closest(".card");if(!c)return;let
 function put(id,val,force){const e=$f(id);if(!e||val===""||val==null||e.dataset.u==="1")return false;
  if(!force&&e.value&&e.dataset.a!=="1")return false;e.value=val;e.dataset.a="1";return e.value===String(val)}
 async function scan(file){const my=++tick;if(S.edit)return;
- if(!/pdf/i.test(file.type)&&!/\.pdf$/i.test(file.name)){msg("Auto-fill reads PDF invoices only. Enter the details for this image yourself.");return}
- msg("Reading invoice…");
- let lines;try{lines=await readLines(file)}catch(e){if(my===tick)msg("Couldn’t read this PDF. Enter the details yourself.",1);return}
- if(my!==tick||!$f("tf"))return;
- if(!lines.length){msg("This PDF has no readable text (it may be a scan or photo). Enter the details yourself.",1);return}
+ const pdf=/pdf/i.test(file.type)||/\.pdf$/i.test(file.name),img=/^image\/(png|jpe?g|webp|gif|bmp)$/i.test(file.type);
+ if(!pdf&&!img){msg("Auto-fill reads PDF, PNG and JPEG invoices. Enter the details for this file yourself.");return}
+ let lines;
+ if(pdf){msg("Reading invoice…");
+  try{lines=await readLines(file)}catch(e){if(my===tick)msg("Couldn’t read this PDF. Enter the details yourself.",1);return}
+  if(my!==tick||!$f("tf"))return;
+  if(!lines.length){msg("This PDF has no readable text (it may be a scan or photo). Try a screenshot of it as a PNG or JPEG, or enter the details yourself.",1);return}}
+ else{msg("Reading picture… (the first time this downloads the text-reading tool, which can take a minute)");
+  try{lines=await hooks.ocr(file)}catch(e){if(my===tick)msg(e&&e.message==="load"?"Couldn’t start the picture-reading tool. It needs an internet connection the first time. Enter the details yourself.":"Couldn’t read this picture. Enter the details yourself.",1);return}
+  if(my!==tick||!$f("tf"))return;
+  if(!lines.length){msg("Couldn’t read any text in this picture. Use a sharper, well-lit photo, or enter the details yourself.",1);return}}
  const r=parse(lines),got=[];
  if(!r.found){msg("Couldn’t find invoice details in this PDF. Enter them yourself.",1);return}
  if(put("td",r.date,true))got.push("date");
@@ -780,12 +807,13 @@ async function scan(file){const my=++tick;if(S.edit)return;
  const miss=[];if(!r.date)miss.push("date");if(!r.amount)miss.push("amount");
  let t=(got.length?"Filled from the invoice"+(r.no?" "+r.no:"")+": "+got.join(", ")+". Please check before pressing Add.":"Read the invoice"+(r.no?" "+r.no:"")+", but your own entries were kept.");
  if(!r.amount)t+=r.zero?" The invoice total is 0.00, so enter the amount yourself.":" No total found, so enter the amount yourself.";
- else if(r.how==="largest")t+=" No “Total” line found; the amount is the largest figure on the page, so double-check it.";
+ else if(r.how==="largest")t+=" Couldn’t pair a total with its figure, so the amount is the largest figure on the page. Double-check it.";
  if(!r.date)t+=" No invoice date found.";
+ if(img&&got.length)t+=" This was read from a picture, so double-check every number.";
  msg(t,!r.amount)}
 document.addEventListener("input",e=>{const t=e.target;if(e.isTrusted&&t&&/^t[dtcna]$/.test(t.id))t.dataset.u="1"});
 document.addEventListener("change",e=>{const t=e.target;if(t&&t.id==="tf"&&t.files&&t.files[0])scan(t.files[0])});
-return{parse,readLines}})();
+return{parse,readLines,hooks}})();
 
 S.edit=null;
 render();
